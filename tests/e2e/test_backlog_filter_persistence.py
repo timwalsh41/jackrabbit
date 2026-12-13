@@ -320,6 +320,60 @@ class TestBacklogFilterPersistence:
         expect(page).to_have_url(f"{base_url}/backlog", timeout=10000)
         expect(page.locator(f"#ticket-row-{in_uns['id']}")).to_be_visible(timeout=10000)
 
+    def test_restored_filters_sync_trigger_labels(self, page: Page, base_url: str, make_ticket):
+        """After a stash restore via the nav link, trigger labels match the selection.
+
+        JRB-033: a parameter-less backlog load renders every multi-select trigger
+        with its static "All" text. The restore path populates the checkboxes from
+        the stash, but the compressed trigger label was never re-synced - so a
+        filtered field misleadingly read "All" even though opening its dropdown
+        showed the right items checked. Filtered fields must read "N selected",
+        untouched ones stay "All", without opening the dropdowns. The trigger
+        label must also agree with each popover's select-all checkbox after the
+        restore (criterion: never disagrees with the popover checkbox state).
+        """
+        suffix = uuid.uuid4().hex[:8]
+        keep = make_ticket(title=f"Label Sync Keep {suffix}")  # Story, Open
+        other = make_ticket(title=f"Label Sync Other {suffix}", ticket_type="Bug", status="Groomed")
+
+        page.goto(f"{base_url}/backlog")
+        page.wait_for_load_state("networkidle")
+        _select_in_multiselect(page, "statuses", "Open")
+        _select_in_multiselect(page, "types", "Story")
+        _apply(page)
+
+        expect(page.locator(f"#ticket-row-{keep['id']}")).to_be_visible(timeout=10000)
+        assert page.locator(f"#ticket-row-{other['id']}").count() == 0
+        # The user-driven selections already label correctly.
+        expect(page.locator("[data-ms-field='statuses'] .ms-trigger-text")).to_have_text(
+            "1 selected"
+        )
+
+        # Leave and come back through the plain nav link: the stash restore
+        # repopulates the form, and the trigger labels must follow it.
+        _open_ticket_detail(page, keep)
+        _back_via_nav(page)
+
+        expect(
+            page.locator("[data-ms-field='statuses'] .ms-trigger-text"),
+        ).to_have_text("1 selected", timeout=10000)
+        expect(page.locator("[data-ms-field='types'] .ms-trigger-text")).to_have_text("1 selected")
+        expect(page.locator("[data-ms-field='project_ids'] .ms-trigger-text")).to_have_text("All")
+        expect(page.locator("[data-ms-field='priorities'] .ms-trigger-text")).to_have_text("All")
+
+        # The label agreeing with the checkboxes is half of criterion 2; assert
+        # the other half - a partially filtered field's select-all checkbox must
+        # be indeterminate (not checked), never the stale all-clear state.
+        expect(
+            page.locator("[data-ms-popover][data-ms-field='statuses'] [data-ms-select-all]")
+        ).to_have_js_property("indeterminate", True)
+        expect(
+            page.locator("[data-ms-popover][data-ms-field='statuses'] [data-ms-select-all]")
+        ).not_to_be_checked()
+        expect(
+            page.locator("[data-ms-popover][data-ms-field='priorities'] [data-ms-select-all]")
+        ).not_to_have_js_property("indeterminate", True)
+
     def test_explicit_url_params_are_never_overridden(
         self, page: Page, base_url: str, seeded_projects, make_ticket
     ):

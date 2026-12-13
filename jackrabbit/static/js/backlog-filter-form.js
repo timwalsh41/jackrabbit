@@ -224,6 +224,15 @@
     // sort is clicked; recompute them (and the arrows) from the stash.
     syncSortHeaders(params);
     applyParamsToForm(form, params);
+    // The restore populated the checkboxes programmatically - no change events
+    // fired, so re-sync every multi-select trigger label ("All" / "N selected")
+    // and its select-all checkbox, the way initMultiSelect does at bind time
+    // for URLs that already carry params. Without this the compressed trigger
+    // keeps its static "All" text and contradicts the popover contents.
+    var triggers = document.querySelectorAll("[data-ms-trigger]");
+    for (var t = 0; t < triggers.length; t++) {
+      refreshField(triggers[t]);
+    }
     if (window.htmx) {
       window.htmx.trigger(form, "submit");
     }
